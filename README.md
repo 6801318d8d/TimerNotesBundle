@@ -1,11 +1,27 @@
 # TimerNotesBundle
 
 A [Kimai](https://www.kimai.org) plugin to write the details of what you are doing while the timer runs, not only
-when you start it. Next to the stop button of the running timer, in the toolbar of every page, it adds two buttons:
+when you start it, and to move on to the next task in one step. In the toolbar of every page, the running time gets
+an element of its own (in Kimai it is part of the stop button, so a click on the time stops the timer), and three
+buttons follow the stop button:
 
 - **Note** (speech bubble): a quick box to add a timestamped note to the description;
 - **Edit** (Kimai's edit icon): Kimai's full edit dialog of the running entry (begin, customer, project, activity,
-  description, tags...). Saved with an empty end, the timer keeps running.
+  description, tags...). Saved with an empty end, the timer keeps running;
+- **Next** (step forward): stop the timer and start a new entry, in one step. It sits next to Kimai's *Recent
+  activities* button, which restarts one of your recent entries in the same way.
+
+## Next
+
+The next button opens Kimai's form for a new entry while the timer runs (Kimai shows its start button only when no
+timer runs). Saving the new entry starts its timer and stops the running one, which ends exactly when the new one
+begins: when you opened the form, or the begin you typed. Without the plugin, Kimai would stop it at the moment you
+saved, so the two entries would overlap.
+
+The button appears only with Kimai's default of one running entry per user (`timesheet.active_entries.hard_limit: 1`),
+where starting a timer stops the running one. The plugin applies the same end time whenever a new running entry
+stops the previous one, wherever it is started (form, API, mobile app); with more running entries allowed, nothing
+changes.
 
 ## Notes
 
@@ -42,7 +58,7 @@ only.
 ## Requirements
 
 Kimai 2. Tested with 2.69.0. The buttons appear for users who may edit their own timesheets
-(`edit_own_timesheet`).
+(`edit_own_timesheet`); the next button also needs `create_own_timesheet`.
 
 ## Installation
 
@@ -80,7 +96,9 @@ the running timer) and reads the running entry from `GET /api/timesheets/active`
 saves the description with `PATCH /api/timesheets/{id}`; these API calls use the session of the page, as Kimai's
 own frontend does, so no API token is needed. After saving it triggers Kimai's `kimai.timesheetUpdate` event, which
 reloads the lists. The edit button opens `/timesheet/{id}/edit` with Kimai's own modal plugin, which then works as
-for any other entry.
+for any other entry; the next button opens `/timesheet/create` the same way. The running time is moved, not
+copied, so Kimai keeps updating it. On the server, a listener of `TimesheetStopPreEvent` sets the end of an entry
+that a new running entry stops to the begin of the new one.
 
 Times are those of the browser's clock (`HH:MM`). The description is stored as plain text, one note per line; Kimai
 keeps the line breaks in its views, with or without Markdown enabled for descriptions.
@@ -94,6 +112,8 @@ plugin and please open an issue.
 
 ## Changes
 
+- 1.2.0: next button (stop the timer and start a new entry in one step; the stopped entry ends when the new one
+  begins); the running time in an element of its own, out of the stop button.
 - 1.1.0: edit button (Kimai's full edit dialog of the running entry); the note button shows a speech bubble
   instead of a pen.
 - 1.0.0: note button.

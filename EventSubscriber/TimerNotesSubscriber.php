@@ -2,6 +2,7 @@
 
 namespace KimaiPlugin\TimerNotesBundle\EventSubscriber;
 
+use App\Configuration\SystemConfiguration;
 use App\Event\ThemeEvent;
 use Symfony\Component\EventDispatcher\EventSubscriberInterface;
 use Symfony\Component\Routing\Generator\UrlGeneratorInterface;
@@ -9,21 +10,28 @@ use Symfony\Component\Security\Core\Authorization\AuthorizationCheckerInterface;
 use Symfony\Contracts\Translation\TranslatorInterface;
 
 /**
- * Adds two buttons next to the running timer in the toolbar:
+ * Reworks the running timer in the toolbar: the running time gets its own element (Kimai shows it inside the stop
+ * button, so a click on the time stopped the timer), and three buttons follow the stop button:
  * - "note" opens a small box with the description of the running timesheet and a new line that starts with the
  *   current time ("14:32 "): what is typed there is appended to the description, and the timer keeps running. Enter
  *   saves, Shift+Enter starts another line, Esc closes. The time alone, with nothing typed after it, is not saved;
- * - "edit" opens Kimai's full edit dialog of the running timesheet (saved with an empty end, it keeps running).
+ * - "edit" opens Kimai's full edit dialog of the running timesheet (saved with an empty end, it keeps running);
+ * - "switch" (last, next to Kimai's "recent activities" button, which also starts a new entry) opens Kimai's form for a
+ *   new entry: saving it starts the new timer and stops the running one, which ends when the new one begins
+ *   (SwitchSubscriber). Only with one running entry allowed (Kimai's default), where starting a timer stops the
+ *   running one.
  *
- * Kimai only lets a running timesheet be edited from its row in "My times"; the toolbar has the stop button only.
- * The box saves through the API (PATCH of the description), which reuses the session of the page, then triggers
- * Kimai's "kimai.timesheetUpdate" so that lists reload; the dialog is opened with Kimai's own modal plugin.
+ * Kimai only lets a running timesheet be edited from its row in "My times"; the toolbar has the stop button only, and
+ * its start button only while no timer runs. The box saves through the API (PATCH of the description), which reuses
+ * the session of the page, then triggers Kimai's "kimai.timesheetUpdate" so that lists reload; the dialogs are opened
+ * with Kimai's own modal plugin. Kimai fills the moved time element as before: it looks for it anywhere in the menu.
  */
 final class TimerNotesSubscriber implements EventSubscriberInterface
 {
     private const STYLE = <<<'HTML'
         <style>
         .ticktac-menu .tn-button { margin-left: .25rem; }
+        .ticktac-menu .tn-time { margin-right: .25rem; pointer-events: none; cursor: default; font-variant-numeric: tabular-nums; }
         .tn-panel { position: fixed; z-index: 1030; width: min(32rem, calc(100vw - 16px)); }
         .tn-panel textarea { min-height: 9rem; resize: vertical; }
         </style>
@@ -53,26 +61,53 @@ final class TimerNotesSubscriber implements EventSubscriberInterface
             const clock = (date) => pad(date.getHours()) + ':' + pad(date.getMinutes());
 
             // Kimai's own icons for "comment" and "edit" (config/packages/tabler.yaml)
-            function addButton(menu, className, icon, label) {
+            function addButton(menu, className, icon, label, before = null) {
                 const button = document.createElement('a');
                 button.href = '#';
                 button.className = 'btn btn-default btn-icon px-sm-2 tn-button ' + className;
                 button.title = label;
                 button.setAttribute('aria-label', label);
                 button.innerHTML = '<i class="' + icon + '"></i>';
-                menu.appendChild(button);
+                menu.insertBefore(button, before);
 
                 return button;
+            }
+
+            // the running time out of the stop button, into an element of its own just before it
+            function separateTime(menu, stop) {
+                const duration = stop.querySelector('[data-replacer="duration"]');
+                if (duration === null) {
+                    return;
+                }
+                const time = document.createElement('span');
+                time.className = 'btn btn-default px-sm-2 tn-time d-none d-sm-inline-flex';
+                time.title = labels.elapsed;
+                duration.classList.remove('d-none', 'd-sm-block');
+                time.appendChild(duration);
+                menu.insertBefore(time, stop);
+                const icon = stop.querySelector('i');
+                if (icon !== null) {
+                    icon.classList.remove('me-sm-1');
+                }
             }
 
             // inside the menu of the stop button, so Kimai shows and hides them together with the running timer
             const buttons = [];
             const editButtons = [];
+            const switchButtons = [];
             for (const menu of menus) {
+                const stop = menu.querySelector('.ticktac-stop');
+                if (stop !== null) {
+                    separateTime(menu, stop);
+                }
                 const button = addButton(menu, 'tn-note', 'far fa-comment', labels.add);
                 button.setAttribute('aria-expanded', 'false');
                 buttons.push(button);
                 editButtons.push(addButton(menu, 'tn-edit', 'far fa-edit', labels.edit));
+                // last, so that it sits next to Kimai's "recent activities" button, which also starts a new entry
+                if (config.create !== null) {
+                    switchButtons.push(addButton(menu, 'tn-switch', 'fas fa-forward-step', labels.switch));
+                }
             }
             let anchor = buttons[0];
 
@@ -241,6 +276,18 @@ final class TimerNotesSubscriber implements EventSubscriberInterface
                     });
                 });
             }
+            // Kimai's form for a new entry: saving it as running stops the current timer (one running entry allowed)
+            for (const button of switchButtons) {
+                button.addEventListener('click', function (e) {
+                    e.preventDefault();
+                    if (isChanged()) {
+                        textarea.focus();
+                        return;
+                    }
+                    close();
+                    modal.openUrlInModal(config.create);
+                });
+            }
             saveButton.addEventListener('click', save);
             for (const element of panel.querySelectorAll('.tn-close')) {
                 element.addEventListener('click', close);
@@ -264,6 +311,7 @@ final class TimerNotesSubscriber implements EventSubscriberInterface
         private readonly UrlGeneratorInterface $router,
         private readonly TranslatorInterface $translator,
         private readonly AuthorizationCheckerInterface $auth,
+        private readonly SystemConfiguration $configuration,
     ) {
     }
 
@@ -298,9 +346,14 @@ final class TimerNotesSubscriber implements EventSubscriberInterface
             // like Kimai's own stop URL in the toolbar: "000" is replaced by the id of the running timesheet
             'patch' => $this->router->generate('patch_timesheet', ['id' => '000']),
             'edit' => $this->router->generate('timesheet_edit', ['id' => '000']),
+            // the switch button only where saving a new running entry stops the current one
+            'create' => $this->configuration->getTimesheetActiveEntriesHardLimit() === 1 && $this->auth->isGranted('create_own_timesheet')
+                ? $this->router->generate('timesheet_create') : null,
             'labels' => [
                 'add' => $this->translator->trans('timer_notes.add'),
                 'edit' => $this->translator->trans('timer_notes.edit'),
+                'switch' => $this->translator->trans('timer_notes.switch'),
+                'elapsed' => $this->translator->trans('timer_notes.elapsed'),
                 'since' => $this->translator->trans('timer_notes.since'),
                 'hint' => $this->translator->trans('timer_notes.hint'),
                 'save' => $this->translator->trans('action.save'),

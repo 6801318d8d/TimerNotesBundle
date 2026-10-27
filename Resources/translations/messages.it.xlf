@@ -10,6 +10,14 @@
         <source>timer_notes.edit</source>
         <target>Modifica il timer in corso</target>
       </trans-unit>
+      <trans-unit id="timer_notes.switch" resname="timer_notes.switch">
+        <source>timer_notes.switch</source>
+        <target>Ferma il timer e avvia una nuova registrazione</target>
+      </trans-unit>
+      <trans-unit id="timer_notes.elapsed" resname="timer_notes.elapsed">
+        <source>timer_notes.elapsed</source>
+        <target>Durata del timer in corso</target>
+      </trans-unit>
       <trans-unit id="timer_notes.since" resname="timer_notes.since">
         <source>timer_notes.since</source>
         <target>dalle %time%</target>
