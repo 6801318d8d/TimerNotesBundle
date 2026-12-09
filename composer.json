@@ -3,7 +3,7 @@
     "description": "Notes, edit and stop-and-start-next for the running timer, from Kimai's toolbar",
     "homepage": "https://github.com/6801318d8d/TimerNotesBundle",
     "type": "kimai-plugin",
-    "version": "1.2.0",
+    "version": "1.2.1",
     "license": "MIT",
     "authors": [
         {

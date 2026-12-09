@@ -112,6 +112,8 @@ plugin and please open an issue.
 
 ## Changes
 
+- 1.2.1: listed among the installed plugins (System > Plugins, `bin/console kimai:plugins`, `/api/plugins`):
+  Kimai loaded it but did not list it.
 - 1.2.0: next button (stop the timer and start a new entry in one step; the stopped entry ends when the new one
   begins); the running time in an element of its own, out of the stop button.
 - 1.1.0: edit button (Kimai's full edit dialog of the running entry); the note button shows a speech bubble
